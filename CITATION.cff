@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you utilize these empirical datasets, telemetry benchmarks, or replication scripts in your research, please cite as below."
+title: "Empirical Distribution of Map Win Probabilities, Economy Cascades, and Tactical Drift Across 10,000 Competitive Matches"
+authors:
+  - name: "EsportsMath Labs"
+    affiliation: "Applied Probability Institute"
+    website: "https://esportsmath.org"
+version: 1.0.0
+date-released: 2026-03-20
+url: "https://esportsmath.org/research/cs2-dota2-tier1-telemetry-study/"
+repository-code: "https://github.com/esportsmath-labs/research-papers"
+keywords:
+  - "counter-strike 2"
+  - "cs2"
+  - "dota 2"
+  - "telemetry"
+  - "markov chains"
+  - "glicko2"
+  - "pistol round cascade"
+  - "negative binomial"
+  - "open science"
+license: CC-BY-4.0
