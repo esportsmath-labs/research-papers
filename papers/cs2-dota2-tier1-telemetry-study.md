@@ -4,7 +4,7 @@
 **Institution:** Applied Probability Institute (API)  
 **Date:** March 2026  
 **License:** Creative Commons Attribution 4.0 International (CC-BY-4.0)  
-**Permanent URL:** [https://esportsmath.org/research/cs2-dota2-tier1-telemetry-study/](https://esportsmath.org/research/cs2-dota2-tier1-telemetry-study/)  
+**Permanent URL:** [https://esportsmath.org/en/research/cs2-dota2-tier1-telemetry-study/](https://esportsmath.org/en/research/cs2-dota2-tier1-telemetry-study/)  
 **Data Repository:** [https://github.com/esportsmath-labs/research-papers](https://github.com/esportsmath-labs/research-papers)
 
 ---
@@ -67,6 +67,6 @@ python scripts/reproduce.py --seed 42
   author={{EsportsMath Labs}},
   journal={Applied Probability Institute Research Hub},
   year={2026},
-  url={https://esportsmath.org/research/cs2-dota2-tier1-telemetry-study/}
+  url={https://esportsmath.org/en/research/cs2-dota2-tier1-telemetry-study/}
 }
 ```

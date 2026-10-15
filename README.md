@@ -49,6 +49,6 @@ Interactive calculators, live model interfaces, and full HTML research articles 
   author={{EsportsMath Labs}},
   journal={Applied Probability Institute Research Hub},
   year={2026},
-  url={https://esportsmath.org/research/cs2-dota2-tier1-telemetry-study/}
+  url={https://esportsmath.org/en/research/cs2-dota2-tier1-telemetry-study/}
 }
 ```
