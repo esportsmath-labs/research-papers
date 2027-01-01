@@ -16,6 +16,8 @@ The first version of this repository described a study of 10,000 maps, with book
 |---|---|---|
 | CS2: map won after winning both pistol rounds | 69.8% | 68.8 to 70.8 |
 | CS2: map won after 4-8 at halftime, moving to CT | 23.6% | 21.7 to 25.6 |
+| CS2: map won by the trailing team from 11-8 | 15.6% | 14.4 to 16.9 |
+| CS2: overtime won by a team that had been at least four rounds behind, when the other had not | 49.2% | 46.6 to 52.0 |
 | Dota 2: won with a lead of 7,500 to 10,000 gold at minute 20 | 90.7% | 89.9 to 91.4 |
 | Dota 2: the same lead at minute 50 | 72.1% | 68.0 to 76.1 |
 | Dota 2: won with a growing lead of 5,000 to 7,500 gold at minute 40 | 75.5% | 73.1 to 77.9 |
@@ -23,7 +25,7 @@ The first version of this repository described a study of 10,000 maps, with book
 | Dota 2: won with a lead of 5,000 to 7,500 gold at minute 20, matches of 2024 | 79.6% | 78.4 to 80.8 |
 | Dota 2: the same lead at minute 20, matches of 2026 | 86.0% | 84.0 to 88.0 |
 
-The data contain no betting odds, so nothing here shows that a bet is profitable. Most of the CS2 matches are below the top level. The limits are listed in the [study](papers/cs2-dota2-tier1-telemetry-study.md). The tables on growing leads, single years, the win curve and the share of all gold are explained in the [article on gold leads](https://esportsmath.org/en/learn/dota2-networth-lead-decay/).
+The data contain no betting odds, so nothing here shows that a bet is profitable. Most of the CS2 matches are below the top level. The limits are listed in the [study](papers/cs2-dota2-tier1-telemetry-study.md). The tables on growing leads, single years, the win curve and the share of all gold are explained in the [article on gold leads](https://esportsmath.org/en/learn/dota2-networth-lead-decay/). The CS2 tables on comebacks, scores and overtime are explained in the [article on comebacks](https://esportsmath.org/en/learn/comeback-probability-model/).
 
 ## Contents
 
@@ -33,7 +35,12 @@ The data contain no betting odds, so nothing here shows that a bet is profitable
 | `data/cs2_side_balance.csv` | Share of rounds won by the CT side, by map |
 | `data/cs2_pistol_rounds.csv` | Map wins by pistol rounds won |
 | `data/cs2_halftime_scores.csv` | Map wins by halftime score and second-half side |
-| `data/cs2_round_summary.json` | Size of the CS2 sample |
+| `data/cs2_comeback_by_map.csv` | Map wins after 5-7, 4-8 and 3-9 at halftime, by map and second-half side |
+| `data/cs2_score_win_rates.csv` | Map wins of the trailing team from each score, by side and by the last three rounds |
+| `data/cs2_comebacks.csv` | How many rounds behind the winners had been |
+| `data/cs2_overtime.csv` | Overtime wins of teams that had come back, and of the winner of round 24 |
+| `data/cs2_comeback_models.csv` | Halftime comebacks compared with two simple models |
+| `data/cs2_round_summary.json` | Size of the CS2 sample, the gain after three rounds in a row and the effect of the overtime rule |
 | `data/dota2_gold_lead_win_rates.csv` | Wins of the leading team by size of the lead and minute |
 | `data/dota2_gold_lead_curve.csv` | Win curve for each minute and the lead it gives for a 75% and a 90% chance |
 | `data/dota2_gold_lead_by_year.csv` | The same counts for 2024, 2025 and 2026 separately |
@@ -55,7 +62,7 @@ python scripts/verify_datasets.py
 ```
 
 ```text
-OK: 29 CS2 rows and 472 Dota 2 rows agree
+OK: 332 CS2 rows and 472 Dota 2 rows agree
 ```
 
 Count everything again from the source data:

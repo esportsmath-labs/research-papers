@@ -50,6 +50,29 @@ def main():
         check(int(score[s, "CT"]["maps"]) + int(score[s, "T"]["maps"]) == int(score[s, "any"]["maps"]), f"halftime {s}")
     check(sum(int(r["maps"]) for (s, side_), r in score.items() if side_ == "any") + int(score["6-6", "CT"]["maps"]) == cs2["maps_kept"], "halftime scores cover every map")
 
+    by_map, models = rows("cs2_comeback_by_map.csv"), rows("cs2_comeback_models.csv")
+    states, behind, overtime = rows("cs2_score_win_rates.csv"), rows("cs2_comebacks.csv"), rows("cs2_overtime.csv")
+    for r in by_map + states + overtime:
+        check(float(r["ci95_low_pct"]) <= float(r["share_pct"]) <= float(r["ci95_high_pct"]), f"interval {r}")
+    for m in models:
+        whole = score[m["halftime_score"], m["second_half_side"]]
+        parts = [r for r in by_map if (r["halftime_score"], r["second_half_side"]) == (m["halftime_score"], m["second_half_side"])]
+        check(sum(int(r["maps"]) for r in parts) == int(whole["maps"]) == int(m["maps"]), f"maps add up {m}")
+        check(close(sum(int(r["maps"]) * float(r["share_pct"]) for r in parts) / int(whole["maps"]), whole["share_pct"], 0.11), f"comebacks add up {m}")
+        check(close(m["counted_pct"], whole["share_pct"]), f"model table {m}")
+    cell = {(r["leader_rounds"], r["trailing_rounds"], r["trailing_side"], r["last_three_rounds"]): r for r in states}
+    for (a, b, side_, last), r in cell.items():
+        check(close(100 * int(r["trailing_won"]) / int(r["maps"]), r["share_pct"]), f"score {r}")
+        split = [cell.get((a, b, s, "any")) for s in ("CT", "T")]
+        if side_ == last == "any" and all(split):
+            check(sum(int(x["maps"]) for x in split) == int(r["maps"]), f"sides add up {r}")
+    for side_ in ("any", "CT", "T"):
+        check(cell["9", "3", side_, "any"]["maps"] == score["3-9", side_]["maps"] and close(cell["9", "3", side_, "any"]["share_pct"], score["3-9", side_]["share_pct"]), "9-3 is a halftime score")
+    for r in behind:
+        check(close(100 * int(r["maps_won_from_behind"]) / cs2["maps_kept"], r["share_of_all_maps_pct"], 0.006), f"CS2 comeback {r}")
+        check(close(100 * int(r["maps_won_from_behind"]) / int(r["teams_that_were_so_far_behind"]), r["won_by_them_pct"]), f"CS2 comeback {r}")
+    check(close(100 * int(overtime[-1]["maps"]) / cs2["maps_kept"], cs2["overtime_share_pct"]), "overtime maps")
+
     for r in gold:
         check(close(100 * int(r["leader_won"]) / int(r["matches"]), r["win_rate_pct"]), f"gold lead {r}")
         check(float(r["ci95_low_pct"]) <= float(r["win_rate_pct"]) <= float(r["ci95_high_pct"]), f"interval {r}")
@@ -76,7 +99,7 @@ def main():
     for a, b in zip(kills, kills[1:]):
         if a["player_average_from"] == b["player_average_from"]:
             check(all(float(a[c]) >= float(b[c]) for c in ("observed_pct", "poisson_pct", "negative_binomial_pct")), f"kills {b}")
-    sys.stdout.write(f"OK: {len(side) + len(pistol) + len(half)} CS2 rows and {len(gold) + len(curve) + len(yearly) + len(trend) + len(share) + len(comebacks) + len(kills)} Dota 2 rows agree\n")
+    sys.stdout.write(f"OK: {len(side) + len(pistol) + len(half) + len(by_map) + len(models) + len(states) + len(behind) + len(overtime)} CS2 rows and {len(gold) + len(curve) + len(yearly) + len(trend) + len(share) + len(comebacks) + len(kills)} Dota 2 rows agree\n")
 
 
 if __name__ == "__main__":
