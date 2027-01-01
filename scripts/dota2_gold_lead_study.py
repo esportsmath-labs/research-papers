@@ -1,0 +1,203 @@
+"""Gold leads, comebacks and kill counts in professional Dota 2, from the public OpenDota API.
+
+Usage:
+    python dota2_gold_lead_study.py            # download the matches (about 3 minutes) and compute
+    python dota2_gold_lead_study.py --cached   # recompute from an earlier download
+
+Requires Python 3.9+ and numpy. No API key is needed.
+
+Sample: every match OpenDota holds from leagues it tags "premium" or "professional",
+started from 2024-01-01 to 2026-11-30 UTC, with a parsed minute-by-minute gold series.
+"radiant_gold_adv" is the difference in total gold EARNED by the two teams at each full
+minute. It is not net worth: gold lost on death is not subtracted.
+
+Output (next to this file):
+    dota2_gold_lead_win_rates.csv   win rate of the leading team by minute and lead size
+    dota2_comebacks.csv             largest deficit the winner had at any full minute
+    dota2_kill_dispersion.csv       kill counts against Poisson and negative binomial
+    dota2_gold_lead_summary.json    sample description and headline numbers
+"""
+import csv
+import json
+import math
+import pathlib
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+import numpy as np
+
+HERE = pathlib.Path(__file__).resolve().parent
+CACHE = HERE / "opendota_cache"
+START, END = 1704067200, 1796083200  # 2024-01-01 and 2026-12-01, 00:00 UTC
+MINUTES = (10, 15, 20, 25, 30, 35, 40, 45, 50)
+BINS = ((0, 1000), (1000, 2500), (2500, 5000), (5000, 7500), (7500, 10000), (10000, 15000), (15000, 20000), (20000, None))
+DEFICITS = (1000, 2500, 5000, 7500, 10000, 15000, 20000)
+MIN_PLAYER_MATCHES = 100
+TOP_EVENTS = ("dreamleague", "esl one", "slam", "pgl wallachia", "riyadh masters", "esports world cup", "fissure")
+SOURCE = ("from matches m join leagues l using (leagueid) where l.tier in ('premium', 'professional') "
+          "and m.radiant_gold_adv is not null and m.radiant_win is not null")
+
+
+def query(sql):
+    url = "https://api.opendota.com/api/explorer?sql=" + urllib.parse.quote(sql)
+    request = urllib.request.Request(url, headers={"User-Agent": "dota2-gold-lead-study/1.0"})
+    for attempt in range(6):
+        try:
+            with urllib.request.urlopen(request, timeout=120) as response:
+                answer = json.load(response)
+            if answer.get("err"):
+                raise RuntimeError(answer["err"])
+            return answer["rows"]
+        except urllib.error.HTTPError as error:
+            if error.code != 429 and error.code < 500:
+                raise
+            time.sleep(20 * (attempt + 1))
+    raise RuntimeError("OpenDota did not answer")
+
+
+def download():
+    CACHE.mkdir(exist_ok=True)
+    gold = ", ".join(f"m.radiant_gold_adv[{t + 1}] g{t}" for t in MINUTES)
+    step, rows = 91 * 86400, []
+    for low in range(START, END, step):
+        rows += query(
+            f"select m.match_id, m.series_id, l.tier, l.name league, m.start_time, m.duration, m.radiant_win::int win, {gold}, "
+            "(select min(x) from unnest(m.radiant_gold_adv) x) gmin, (select max(x) from unnest(m.radiant_gold_adv) x) gmax "
+            f"{SOURCE} and m.start_time >= {low} and m.start_time < {min(low + step, END)} order by m.match_id")
+        time.sleep(11)  # one query counts as ten calls, and the free limit is 60 calls a minute
+    (CACHE / "matches.json").write_text(json.dumps(rows), encoding="utf-8")
+    period = f"and m.start_time >= {START} and m.start_time < {END}"
+    kills = query(
+        "with p as (select pm.account_id a, pm.kills k, floor(m.duration / 300.0) d from player_matches pm join matches m using (match_id) "
+        f"join leagues l using (leagueid) where l.tier in ('premium', 'professional') and m.radiant_gold_adv is not null {period} "
+        "and pm.account_id is not null and pm.kills is not null), "
+        f"keep as (select a from p group by a having count(*) >= {MIN_PLAYER_MATCHES}) "
+        "select dense_rank() over (order by a) player, d, k, count(*) n from p join keep using (a) group by a, d, k order by 1, 2, 3")
+    (CACHE / "kills.json").write_text(json.dumps(kills), encoding="utf-8")
+
+
+def interval(won, series, seed=1, draws=2000):
+    """95% bootstrap interval that resamples whole series, because games of one series are not independent."""
+    _, group = np.unique(series, return_inverse=True)
+    wins, size = np.bincount(group, weights=won), np.bincount(group)
+    rng, rates = np.random.default_rng(seed), []
+    for _ in range(draws):
+        pick = rng.integers(0, len(size), len(size))
+        rates.append(wins[pick].sum() / size[pick].sum())
+    low, high = np.percentile(rates, [2.5, 97.5])
+    if won.all():                 # resampling cannot show uncertainty at 100%, use the exact bound
+        low = 0.025 ** (1 / len(won))
+    return low, high
+
+
+def gold_leads(rows, series, win, label):
+    out = []
+    for t in MINUTES:
+        lead = np.array([np.nan if r[f"g{t}"] is None else r[f"g{t}"] for r in rows], dtype=float)
+        leader_won = np.where(lead > 0, win, 1 - win)
+        for low, high in BINS:
+            size = np.abs(lead)
+            mask = (size > 0) & (size >= low) & (size < (high or np.inf))
+            n = int(mask.sum())
+            if n < 100:
+                continue
+            ci = interval(leader_won[mask], series[mask])
+            out.append({"sample": label, "minute": t, "lead_from": low, "lead_to": high or "", "matches": n,
+                        "leader_won": int(leader_won[mask].sum()), "win_rate_pct": round(100 * leader_won[mask].mean(), 1),
+                        "ci95_low_pct": round(100 * ci[0], 1), "ci95_high_pct": round(100 * ci[1], 1)})
+    return out
+
+
+def kill_dispersion(kills):
+    """Moment estimate of alpha in Var = mu + alpha * mu^2, pooled over players (and over 5-minute duration bands)."""
+    cells = {}
+    for r in kills:
+        for key in ((r["player"], None), (r["player"], int(r["d"]))):
+            cells.setdefault(key, []).append((r["k"], int(r["n"])))
+    pooled = {}
+    for name, keep in (("same player", lambda key: key[1] is None), ("same player, same match length (5 min bands)", lambda key: key[1] is not None)):
+        top = bottom = matches = groups = 0
+        ratios, weights = [], []
+        for key, values in cells.items():
+            n = sum(c for _, c in values)
+            if not keep(key) or n < 20:
+                continue
+            mean = sum(k * c for k, c in values) / n
+            var = sum(c * (k - mean) ** 2 for k, c in values) / (n - 1)
+            top += (n - 1) * (var - mean)
+            bottom += (n - 1) * (mean ** 2 - var / n)
+            matches, groups = matches + n, groups + 1
+            ratios.append(var / mean)
+            weights.append(n)
+        pooled[name] = {"groups": groups, "player_matches": matches, "alpha": round(top / bottom, 3), "variance_to_mean": round(float(np.average(ratios, weights=weights)), 2)}
+    alpha, table = pooled["same player"]["alpha"], []
+    for low, high in ((2, 4), (4, 6), (6, 8), (8, 11)):
+        total = 0
+        seen, poisson, negbin = np.zeros(3), np.zeros(3), np.zeros(3)
+        for key, values in cells.items():
+            n = sum(c for _, c in values)
+            mean = sum(k * c for k, c in values) / n
+            if key[1] is not None or not low <= mean < high:
+                continue
+            total += n
+            for i, line in enumerate((5, 10, 15)):
+                seen[i] += sum(c for k, c in values if k >= line)
+                poisson[i] += n * (1 - sum(math.exp(-mean + k * math.log(mean) - math.lgamma(k + 1)) for k in range(line)))
+                r = 1 / alpha
+                negbin[i] += n * (1 - sum(math.exp(math.lgamma(k + r) - math.lgamma(r) - math.lgamma(k + 1) + r * math.log(r / (r + mean)) + k * math.log(mean / (r + mean))) for k in range(line)))
+        for i, line in enumerate((5, 10, 15)):
+            table.append({"player_average_from": low, "player_average_to": high, "player_matches": total, "kills_at_least": line,
+                          "observed_pct": round(100 * seen[i] / total, 1), "poisson_pct": round(100 * poisson[i] / total, 1), "negative_binomial_pct": round(100 * negbin[i] / total, 1)})
+    return pooled, table
+
+
+def write(name, rows):
+    with open(HERE / name, "w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(rows[0]), lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def main():
+    if "--cached" not in sys.argv:
+        download()
+    rows = json.loads((CACHE / "matches.json").read_text(encoding="utf-8"))
+    received = len(rows)
+    rows = [r for r in rows if r["gmin"] is not None]  # a few matches have an empty gold series
+    assert len({r["match_id"] for r in rows}) == len(rows), "duplicate matches"
+    win = np.array([r["win"] for r in rows], dtype=float)
+    series = np.array([int(r["series_id"] or 0) or -int(r["match_id"]) for r in rows])
+    top = np.array([r["tier"] == "premium" or (any(k in r["league"].lower() for k in TOP_EVENTS) and not any(k in r["league"].lower() for k in ("qualifier", "division 2"))) for r in rows])
+    table = gold_leads(rows, series, win, "all")
+    table += gold_leads([r for r, k in zip(rows, top) if k], series[top], win[top], "top events")
+    write("dota2_gold_lead_win_rates.csv", table)
+
+    deficit = np.array([max(0, -r["gmin"] if r["win"] else r["gmax"]) for r in rows], dtype=float)
+    comebacks = []
+    for size in DEFICITS:
+        behind = np.array([r["gmin"] <= -size or r["gmax"] >= size for r in rows])
+        ci = interval((deficit >= size).astype(float), series)
+        comebacks.append({"deficit_at_least": size, "matches_won_from_behind": int((deficit >= size).sum()), "share_of_all_matches_pct": round(100 * (deficit >= size).mean(), 1),
+                          "ci95_low_pct": round(100 * ci[0], 1), "ci95_high_pct": round(100 * ci[1], 1), "matches_with_such_a_lead": int(behind.sum())})
+    write("dota2_comebacks.csv", comebacks)
+
+    pooled, dispersion = kill_dispersion(json.loads((CACHE / "kills.json").read_text(encoding="utf-8")))
+    write("dota2_kill_dispersion.csv", dispersion)
+
+    radiant = interval(win, series)
+    summary = {"source": "OpenDota API, https://api.opendota.com/api/explorer", "period_utc": ["2024-01-01", "2026-11-30"], "matches": len(rows), "dropped_empty_gold_series": received - len(rows),
+               "series_or_single_matches": int(len(np.unique(series))), "leagues": len({r["league"] for r in rows}), "top_event_matches": int(top.sum()),
+               "top_event_leagues": sorted({r["league"].strip() for r, k in zip(rows, top) if k}),
+               "matches_by_year": {str(y): sum(time.gmtime(r["start_time"]).tm_year == y for r in rows) for y in (2024, 2025, 2026)},
+               "median_duration_min": round(float(np.median([r["duration"] for r in rows])) / 60, 1),
+               "radiant_win_rate_pct": round(100 * win.mean(), 1), "radiant_ci95_pct": [round(100 * x, 1) for x in radiant],
+               "median_deficit_of_winner": int(np.median(deficit)), "kills": pooled, "players_with_100_matches": pooled["same player"]["groups"]}
+    (HERE / "dota2_gold_lead_summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    sys.stdout.write(json.dumps({k: v for k, v in summary.items() if k != "top_event_leagues"}, indent=1) + "\n")
+
+
+if __name__ == "__main__":
+    main()

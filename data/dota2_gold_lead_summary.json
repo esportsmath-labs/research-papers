@@ -1,0 +1,89 @@
+{
+  "source": "OpenDota API, https://api.opendota.com/api/explorer",
+  "period_utc": [
+    "2024-01-01",
+    "2026-11-30"
+  ],
+  "matches": 53118,
+  "dropped_empty_gold_series": 40,
+  "series_or_single_matches": 29353,
+  "leagues": 364,
+  "top_event_matches": 5698,
+  "top_event_leagues": [
+    "BLAST SLAM I",
+    "BLAST SLAM IX",
+    "BLAST SLAM VI",
+    "BLAST SLAM VII",
+    "BLAST SLAM VIII",
+    "DreamLeague Season 22 powered by Intel",
+    "DreamLeague Season 23 powered by Intel",
+    "DreamLeague Season 24 powered by Intel",
+    "DreamLeague Season 25 powered by Intel",
+    "DreamLeague Season 26",
+    "DreamLeague Season 27",
+    "DreamLeague Season 28",
+    "DreamLeague Season 29",
+    "ESL One Bangkok 2024 powered by Intel",
+    "ESL One Birmingham 2024 Powered by Intel",
+    "ESL One Birmingham 2026",
+    "ESL One Raleigh 2025",
+    "Elite League by FISSURE and ESB",
+    "Esports World Cup 2025",
+    "Esports World Cup 2026",
+    "FISSURE PLAYGROUND 1 - Dota",
+    "FISSURE PLAYGROUND 2",
+    "FISSURE Special",
+    "FISSURE Tournament",
+    "FISSURE Universe Episode 4",
+    "FISSURE Universe Episode 5",
+    "FISSURE Universe Episode 6",
+    "FISSURE Universe Episode 7",
+    "FISSURE Universe Episode 8",
+    "FISSURE Universe: Episode 3",
+    "PARI UNIVERSE by FISSURE",
+    "PGL Wallachia 2024 Season 1",
+    "PGL Wallachia 2024 Season 2",
+    "PGL Wallachia 2025 Season 3",
+    "PGL Wallachia 2025 Season 4",
+    "PGL Wallachia 2025 Season 5",
+    "PGL Wallachia 2025 Season 6",
+    "PGL Wallachia 2026 Season 7",
+    "PGL Wallachia 2026 Season 8",
+    "PGL Wallachia 2026 Season 9",
+    "Riyadh Masters 2024 at Esports World Cup",
+    "SLAM II",
+    "SLAM III",
+    "SLAM IV",
+    "SLAM V",
+    "The International 2024",
+    "The International 2025",
+    "The International 2026"
+  ],
+  "matches_by_year": {
+    "2024": 26408,
+    "2025": 20237,
+    "2026": 6473
+  },
+  "median_duration_min": 33.3,
+  "radiant_win_rate_pct": 51.9,
+  "radiant_ci95_pct": [
+    51.5,
+    52.3
+  ],
+  "median_deficit_of_winner": 862,
+  "kills": {
+    "same player": {
+      "groups": 904,
+      "player_matches": 417265,
+      "alpha": 0.261,
+      "variance_to_mean": 2.54
+    },
+    "same player, same match length (5 min bands)": {
+      "groups": 4881,
+      "player_matches": 379768,
+      "alpha": 0.226,
+      "variance_to_mean": 2.38
+    }
+  },
+  "players_with_100_matches": 904
+}

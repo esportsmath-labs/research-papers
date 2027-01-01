@@ -1,0 +1,6 @@
+situation,maps,share_pct,ci95_low_pct,ci95_high_pct
+won both pistol rounds,7984,69.8,68.8,70.8
+won only the first pistol round,7618,49.7,48.6,50.8
+won only the second pistol round,7618,50.3,49.2,51.4
+won round 2 after winning round 1,15602,81.5,81.0,82.2
+won the map after winning round 1,15602,60.0,59.2,60.8

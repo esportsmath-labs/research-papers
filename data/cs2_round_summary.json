@@ -1,0 +1,21 @@
+{
+  "source": "CS2RB by William Bishop, CC BY 4.0, https://doi.org/10.5281/zenodo.22970588",
+  "period": [
+    "2026-01-22",
+    "2026-09-25"
+  ],
+  "recordings_in_source": 15924,
+  "maps_kept": 15602,
+  "matches": 7222,
+  "rounds": 334029,
+  "overtime_share_pct": 11.0,
+  "ct_starter_wins_map": {
+    "share_pct": 47.2,
+    "ci95_low_pct": 46.4,
+    "ci95_high_pct": 47.9
+  },
+  "largest_change_if_overtime_sides_were_reversed_points": {
+    "pistol table": 0.1,
+    "halftime table": 1.7
+  }
+}

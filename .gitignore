@@ -1,0 +1,6 @@
+# written by the study scripts
+scripts/*.csv
+scripts/*.json
+scripts/cs2rb_data/
+scripts/opendota_cache/
+__pycache__/
