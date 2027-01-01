@@ -18,8 +18,12 @@ The first version of this repository described a study of 10,000 maps, with book
 | CS2: map won after 4-8 at halftime, moving to CT | 23.6% | 21.7 to 25.6 |
 | Dota 2: won with a lead of 7,500 to 10,000 gold at minute 20 | 90.7% | 89.9 to 91.4 |
 | Dota 2: the same lead at minute 50 | 72.1% | 68.0 to 76.1 |
+| Dota 2: won with a growing lead of 5,000 to 7,500 gold at minute 40 | 75.5% | 73.1 to 77.9 |
+| Dota 2: the same lead at minute 40, but shrinking | 63.1% | 59.4 to 66.9 |
+| Dota 2: won with a lead of 5,000 to 7,500 gold at minute 20, matches of 2024 | 79.6% | 78.4 to 80.8 |
+| Dota 2: the same lead at minute 20, matches of 2026 | 86.0% | 84.0 to 88.0 |
 
-The data contain no betting odds, so nothing here shows that a bet is profitable. Most of the CS2 matches are below the top level. The limits are listed in the [study](papers/cs2-dota2-tier1-telemetry-study.md).
+The data contain no betting odds, so nothing here shows that a bet is profitable. Most of the CS2 matches are below the top level. The limits are listed in the [study](papers/cs2-dota2-tier1-telemetry-study.md). The tables on growing leads, single years, the win curve and the share of all gold are explained in the [article on gold leads](https://esportsmath.org/en/learn/dota2-networth-lead-decay/).
 
 ## Contents
 
@@ -31,6 +35,10 @@ The data contain no betting odds, so nothing here shows that a bet is profitable
 | `data/cs2_halftime_scores.csv` | Map wins by halftime score and second-half side |
 | `data/cs2_round_summary.json` | Size of the CS2 sample |
 | `data/dota2_gold_lead_win_rates.csv` | Wins of the leading team by size of the lead and minute |
+| `data/dota2_gold_lead_curve.csv` | Win curve for each minute and the lead it gives for a 75% and a 90% chance |
+| `data/dota2_gold_lead_by_year.csv` | The same counts for 2024, 2025 and 2026 separately |
+| `data/dota2_gold_lead_trend.csv` | Growing leads against shrinking leads of the same size |
+| `data/dota2_gold_share_win_rates.csv` | Wins by the lead as a share of the gold of both teams |
 | `data/dota2_comebacks.csv` | How far behind the winners had been |
 | `data/dota2_kill_dispersion.csv` | Kills per match compared with two models |
 | `data/dota2_gold_lead_summary.json` | Size of the Dota 2 sample and the list of large events |
@@ -47,7 +55,7 @@ python scripts/verify_datasets.py
 ```
 
 ```text
-OK: 29 CS2 rows and 149 Dota 2 rows agree
+OK: 29 CS2 rows and 472 Dota 2 rows agree
 ```
 
 Count everything again from the source data:

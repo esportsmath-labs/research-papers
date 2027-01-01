@@ -1,7 +1,7 @@
 """Gold leads, comebacks and kill counts in professional Dota 2, from the public OpenDota API.
 
 Usage:
-    python dota2_gold_lead_study.py            # download the matches (about 3 minutes) and compute
+    python dota2_gold_lead_study.py            # download the matches (about 17 minutes) and compute
     python dota2_gold_lead_study.py --cached   # recompute from an earlier download
 
 Requires Python 3.9+ and numpy. No API key is needed.
@@ -13,6 +13,10 @@ minute. It is not net worth: gold lost on death is not subtracted.
 
 Output (next to this file):
     dota2_gold_lead_win_rates.csv   win rate of the leading team by minute and lead size
+    dota2_gold_lead_curve.csv       one-parameter win curve per minute and the lead it needs for 75% and 90%
+    dota2_gold_lead_by_year.csv     win rate of the leading team in 2024, 2025 and 2026 separately
+    dota2_gold_lead_trend.csv       the same lead, growing against shrinking over the last five minutes
+    dota2_gold_share_win_rates.csv  the lead as a share of the gold earned by both teams
     dota2_comebacks.csv             largest deficit the winner had at any full minute
     dota2_kill_dispersion.csv       kill counts against Poisson and negative binomial
     dota2_gold_lead_summary.json    sample description and headline numbers
@@ -34,6 +38,8 @@ CACHE = HERE / "opendota_cache"
 START, END = 1704067200, 1796083200  # 2024-01-01 and 2026-12-01, 00:00 UTC
 MINUTES = (10, 15, 20, 25, 30, 35, 40, 45, 50)
 BINS = ((0, 1000), (1000, 2500), (2500, 5000), (5000, 7500), (7500, 10000), (10000, 15000), (15000, 20000), (20000, None))
+SHARES = ((0, 1), (1, 2.5), (2.5, 5), (5, 7.5), (7.5, 10), (10, 15), (15, None))  # lead in % of the gold of both teams
+GOLD_PER_MINUTE = 400  # rule of thumb checked in the curve table: a lead of 400 gold for every minute played
 DEFICITS = (1000, 2500, 5000, 7500, 10000, 15000, 20000)
 MIN_PLAYER_MATCHES = 100
 TOP_EVENTS = ("dreamleague", "esl one", "slam", "pgl wallachia", "riyadh masters", "esports world cup", "fissure")
@@ -52,8 +58,11 @@ def query(sql):
                 raise RuntimeError(answer["err"])
             return answer["rows"]
         except urllib.error.HTTPError as error:
-            if error.code != 429 and error.code < 500:
+            slow = error.code == 400 and b"timeout" in error.read()  # a cold query can exceed the server's time limit once
+            if error.code != 429 and error.code < 500 and not slow:
                 raise
+            time.sleep(20 * (attempt + 1))
+        except (urllib.error.URLError, TimeoutError):  # no connection
             time.sleep(20 * (attempt + 1))
     raise RuntimeError("OpenDota did not answer")
 
@@ -77,6 +86,20 @@ def download():
         f"keep as (select a from p group by a having count(*) >= {MIN_PLAYER_MATCHES}) "
         "select dense_rank() over (order by a) player, d, k, count(*) n from p join keep using (a) group by a, d, k order by 1, 2, 3")
     (CACHE / "kills.json").write_text(json.dumps(kills), encoding="utf-8")
+    download_totals()
+
+
+def download_totals():
+    """Gold earned by all ten players together at each minute, to express a lead as a share of it."""
+    CACHE.mkdir(exist_ok=True)
+    total = ", ".join(f"case when count(pm.gold_t[{t + 1}]) = 10 then sum(pm.gold_t[{t + 1}]) end t{t}" for t in MINUTES)
+    step, rows = 15 * 86400, []
+    for low in range(START, END, step):
+        began = time.time()
+        rows += query(f"select m.match_id, {total} {SOURCE.replace(' where ', ' join player_matches pm using (match_id) where ')} "
+                      f"and m.start_time >= {low} and m.start_time < {min(low + step, END)} group by m.match_id order by m.match_id")
+        time.sleep(max(0, 11 - (time.time() - began)))
+    (CACHE / "totals.json").write_text(json.dumps(rows), encoding="utf-8")
 
 
 def interval(won, series, seed=1, draws=2000):
@@ -108,6 +131,93 @@ def gold_leads(rows, series, win, label):
             out.append({"sample": label, "minute": t, "lead_from": low, "lead_to": high or "", "matches": n,
                         "leader_won": int(leader_won[mask].sum()), "win_rate_pct": round(100 * leader_won[mask].mean(), 1),
                         "ci95_low_pct": round(100 * ci[0], 1), "ci95_high_pct": round(100 * ci[1], 1)})
+    return out
+
+
+def leader_view(rows, win, minute):
+    """Size of the lead and whether the leader won, for matches still running at this minute and not level on gold."""
+    lead = np.array([np.nan if r[f"g{minute}"] is None else r[f"g{minute}"] for r in rows], dtype=float)
+    keep = np.isfinite(lead) & (lead != 0)
+    return keep, np.abs(lead), np.where(lead > 0, win, 1 - win)
+
+
+def fit_scale(lead, won, times=None, start=4000.0):
+    """Scale s in P(leader wins) = 1 / (1 + exp(-lead / s)), maximum likelihood by Newton steps."""
+    x, slope = lead / 1000, 1000 / start
+    times = np.ones(len(x)) if times is None else times
+    for _ in range(25):
+        p = 1 / (1 + np.exp(-slope * x))
+        step = (times * x * (won - p)).sum() / (times * x * x * p * (1 - p)).sum()
+        slope += step
+        if abs(step) < 1e-9:
+            break
+    return 1000 / slope
+
+
+def rate_row(won, series, **columns):
+    ci = interval(won, series)
+    return {**columns, "matches": len(won), "leader_won": int(won.sum()), "win_rate_pct": round(100 * won.mean(), 1),
+            "ci95_low_pct": round(100 * ci[0], 1), "ci95_high_pct": round(100 * ci[1], 1)}
+
+
+def gold_curve(rows, series, win, draws=300):
+    """One curve per minute; the interval resamples whole series."""
+    out = []
+    for t in MINUTES:
+        keep, lead, won = leader_view(rows, win, t)
+        lead, won = lead[keep], won[keep]
+        _, group = np.unique(series[keep], return_inverse=True)
+        scale, rng = fit_scale(lead, won), np.random.default_rng(1)
+        sims = [fit_scale(lead, won, np.bincount(rng.integers(0, group.max() + 1, group.max() + 1), minlength=group.max() + 1)[group], scale) for _ in range(draws)]
+        near = np.abs(lead / (GOLD_PER_MINUTE * t) - 1) <= 0.1
+        row = rate_row(won[near], series[keep][near])
+        out.append({"minute": t, "matches": int(keep.sum()), "scale_gold": round(scale), "scale_ci95_low": round(np.percentile(sims, 2.5)), "scale_ci95_high": round(np.percentile(sims, 97.5)),
+                    "lead_for_75_pct": round(scale * math.log(3)), "lead_for_90_pct": round(scale * math.log(9)),
+                    "win_pct_at_10000": round(100 / (1 + math.exp(-10000 / scale)), 1), "lead_400_per_minute": GOLD_PER_MINUTE * t,
+                    "matches_near_it": row["matches"], "win_rate_near_it_pct": row["win_rate_pct"], "near_ci95_low_pct": row["ci95_low_pct"], "near_ci95_high_pct": row["ci95_high_pct"]})
+    return out
+
+
+def leads_by_year(rows, series, win):
+    """The value of an early lead has changed from year to year, which the pooled table hides."""
+    years, out = np.array([time.gmtime(r["start_time"]).tm_year for r in rows]), []
+    for year in (2024, 2025, 2026):
+        for t in MINUTES:
+            keep, lead, won = leader_view(rows, win, t)
+            for low, high in BINS:
+                mask = keep & (years == year) & (lead >= low) & (lead < (high or np.inf))
+                if mask.sum() >= 100:
+                    out.append(rate_row(won[mask], series[mask], year=year, minute=t, lead_from=low, lead_to=high or ""))
+    return out
+
+
+def lead_trend(rows, series, win):
+    """Leads of the same size now, split by whether they grew or shrank over the previous five minutes."""
+    out = []
+    for t in MINUTES[2:]:
+        keep, lead, won = leader_view(rows, win, t)
+        now = np.array([np.nan if r[f"g{t}"] is None else r[f"g{t}"] for r in rows], dtype=float)
+        before = np.array([np.nan if r[f"g{t - 5}"] is None else r[f"g{t - 5}"] for r in rows], dtype=float)
+        change = np.sign(now) * (now - before)
+        for low, high in BINS[2:6]:
+            for name, side in (("growing", change > 0), ("shrinking", change < 0)):
+                mask = keep & (lead >= low) & (lead < high) & side
+                if mask.sum() >= 100:
+                    out.append({**rate_row(won[mask], series[mask], minute=t, lead_from=low, lead_to=high, trend=name), "average_lead": round(lead[mask].mean())})
+    return out
+
+
+def gold_share(rows, series, win, totals):
+    out = []
+    for t in MINUTES:
+        keep, lead, won = leader_view(rows, win, t)
+        both = np.array([totals.get(r["match_id"], {}).get(f"t{t}") or np.nan for r in rows], dtype=float)
+        keep &= np.isfinite(both)
+        share = 100 * lead / both
+        for low, high in SHARES:
+            mask = keep & (share >= low) & (share < (high or np.inf))
+            if mask.sum() >= 100:
+                out.append({**rate_row(won[mask], series[mask], minute=t, share_from_pct=low, share_to_pct=high or ""), "average_gold_both_teams": round(both[keep].mean())})
     return out
 
 
@@ -174,6 +284,12 @@ def main():
     table = gold_leads(rows, series, win, "all")
     table += gold_leads([r for r, k in zip(rows, top) if k], series[top], win[top], "top events")
     write("dota2_gold_lead_win_rates.csv", table)
+
+    write("dota2_gold_lead_curve.csv", gold_curve(rows, series, win))
+    write("dota2_gold_lead_by_year.csv", leads_by_year(rows, series, win))
+    write("dota2_gold_lead_trend.csv", lead_trend(rows, series, win))
+    totals = {r["match_id"]: r for r in json.loads((CACHE / "totals.json").read_text(encoding="utf-8"))}
+    write("dota2_gold_share_win_rates.csv", gold_share(rows, series, win, totals))
 
     deficit = np.array([max(0, -r["gmin"] if r["win"] else r["gmax"]) for r in rows], dtype=float)
     comebacks = []
