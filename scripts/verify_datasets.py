@@ -100,6 +100,36 @@ def main():
         check(sum(int(r["maps"]) for r in parts) == int(whole["maps"]), f"pistol rounds by map {side_}")
         check(close(average(parts, "three_nil_share_pct"), whole["three_nil_share_pct"], 0.11), f"3-0 starts by map {side_}")
 
+    sides, ties, by_round = rows("cs2_sides_by_map.csv"), rows("cs2_halftime_tie_by_map.csv"), rows("cs2_side_by_round.csv")
+    for r in sides + ties + by_round:
+        check(float(r["ci95_low_pct"]) <= float(r["share_pct"]) <= float(r["ci95_high_pct"]), f"interval {r}")
+    balance = {r["map"]: r for r in side}
+    for r in sides:
+        check(r["maps"] == balance[r["map"]]["maps"], f"maps {r}")
+        check(close(float(r["ct_ahead_at_halftime_pct"]) + float(r["level_at_halftime_pct"]) + float(r["t_ahead_at_halftime_pct"]), 100, 0.11), f"halftime leads {r}")
+        check(close(100 * float(r["ct_first_half_rounds"]) / 12, r["ct_first_half_share_pct"], 0.1), f"first half {r}")
+        low, high = sorted((float(r["ct_first_half_share_pct"]), float(r["ct_second_half_share_pct"])))
+        check(low - 0.3 <= float(balance[r["map"]]["share_pct"]) <= high + 0.3 and close(r["ct_both_halves_average_pct"], (low + high) / 2, 0.11), f"halves against the whole {r}")
+    check(close(float(sides[-1]["share_pct"]) + float(cs2["ct_starter_wins_map"]["share_pct"]), 100, 0.11), "team that began as T")
+    check(close(average(sides[:-1], "share_pct"), sides[-1]["share_pct"], 0.11), "maps of the teams that began as T add up")
+    check(sum(int(r["maps"]) for r in ties[:-1]) == int(ties[-1]["maps"]) == int(score["6-6", "CT"]["maps"]) and close(ties[-1]["share_pct"], score["6-6", "CT"]["share_pct"]), "6-6 by map")
+    each = {r["round"]: r for r in by_round}
+    for label, low, high in (("1-3", 1, 3), ("4-12", 4, 12), ("13-15", 13, 15), ("16-24", 16, 24)):
+        part = [each[str(n)] for n in range(low, high + 1)]
+        check(sum(int(r["rounds"]) for r in part) == int(each[label]["rounds"]), f"rounds {label}")
+        check(close(sum(int(r["rounds"]) * float(r["share_pct"]) for r in part) / int(each[label]["rounds"]), each[label]["share_pct"], 0.11), f"side by round {label}")
+    check(sum(int(each[k]["rounds"]) for k in ("1-3", "4-12", "13-15", "16-24", "overtime")) == cs2["rounds"], "rounds cover every map")
+    knife = cs2["ct_starter_wins_map_by_knife_round"]
+    check(knife["with a knife round"]["maps"] + knife["no knife round recorded"]["maps"] == cs2["maps_kept"], "knife rounds")
+
+    radiant = rows("dota2_radiant_win_rates.csv")
+    for r in radiant:
+        check(close(100 * int(r["radiant_won"]) / int(r["matches"]), r["win_rate_pct"]) and float(r["ci95_low_pct"]) <= float(r["win_rate_pct"]) <= float(r["ci95_high_pct"]), f"Radiant {r}")
+    for group in ("year", "minutes"):
+        for column in ("matches", "radiant_won"):
+            check(sum(int(r[column]) for r in radiant if r["group"] == group) == int(radiant[0][column]), f"Radiant by {group}")
+    check(close(radiant[0]["win_rate_pct"], dota["radiant_win_rate_pct"]), "Radiant win rate")
+
     for r in gold:
         check(close(100 * int(r["leader_won"]) / int(r["matches"]), r["win_rate_pct"]), f"gold lead {r}")
         check(float(r["ci95_low_pct"]) <= float(r["win_rate_pct"]) <= float(r["ci95_high_pct"]), f"interval {r}")
@@ -126,7 +156,7 @@ def main():
     for a, b in zip(kills, kills[1:]):
         if a["player_average_from"] == b["player_average_from"]:
             check(all(float(a[c]) >= float(b[c]) for c in ("observed_pct", "poisson_pct", "negative_binomial_pct")), f"kills {b}")
-    sys.stdout.write(f"OK: {len(side) + len(pistol) + len(half) + len(by_map) + len(models) + len(states) + len(behind) + len(overtime) + len(effect) + len(starts) + len(losers) + len(second_pistol) + len(pistol_maps)} CS2 rows and {len(gold) + len(curve) + len(yearly) + len(trend) + len(share) + len(comebacks) + len(kills)} Dota 2 rows agree\n")
+    sys.stdout.write(f"OK: {len(side) + len(pistol) + len(half) + len(by_map) + len(models) + len(states) + len(behind) + len(overtime) + len(effect) + len(starts) + len(losers) + len(second_pistol) + len(pistol_maps) + len(sides) + len(ties) + len(by_round)} CS2 rows and {len(gold) + len(curve) + len(yearly) + len(trend) + len(share) + len(comebacks) + len(kills) + len(radiant)} Dota 2 rows agree\n")
 
 
 if __name__ == "__main__":

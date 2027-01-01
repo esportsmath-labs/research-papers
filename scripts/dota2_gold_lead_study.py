@@ -19,6 +19,7 @@ Output (next to this file):
     dota2_gold_share_win_rates.csv  the lead as a share of the gold earned by both teams
     dota2_comebacks.csv             largest deficit the winner had at any full minute
     dota2_kill_dispersion.csv       kill counts against Poisson and negative binomial
+    dota2_radiant_win_rates.csv     win rate of Radiant by year, at top events and by match length
     dota2_gold_lead_summary.json    sample description and headline numbers
 """
 import csv
@@ -191,6 +192,14 @@ def leads_by_year(rows, series, win):
     return out
 
 
+def radiant_wins(rows, series, win, top):
+    years, minutes = np.array([time.gmtime(r["start_time"]).tm_year for r in rows]), np.array([r["duration"] / 60 for r in rows])
+    groups = [("all", "", np.ones(len(rows), bool)), *(("year", y, years == y) for y in (2024, 2025, 2026)), ("top events", "", top)]
+    groups += [("minutes", f"{low}-{high}" if high < 999 else f"{low}+", (minutes >= low) & (minutes < high)) for low, high in ((0, 25), (25, 30), (30, 35), (35, 40), (40, 50), (50, 999))]
+    return [{"group": group, "value": value, "matches": int(mask.sum()), "radiant_won": int(win[mask].sum()), "win_rate_pct": round(100 * win[mask].mean(), 1),
+             **{f"ci95_{k}_pct": round(100 * x, 1) for k, x in zip(("low", "high"), interval(win[mask], series[mask]))}} for group, value, mask in groups]
+
+
 def lead_trend(rows, series, win):
     """Leads of the same size now, split by whether they grew or shrank over the previous five minutes."""
     out = []
@@ -288,6 +297,7 @@ def main():
     write("dota2_gold_lead_curve.csv", gold_curve(rows, series, win))
     write("dota2_gold_lead_by_year.csv", leads_by_year(rows, series, win))
     write("dota2_gold_lead_trend.csv", lead_trend(rows, series, win))
+    write("dota2_radiant_win_rates.csv", radiant_wins(rows, series, win, top))
     totals = {r["match_id"]: r for r in json.loads((CACHE / "totals.json").read_text(encoding="utf-8"))}
     write("dota2_gold_share_win_rates.csv", gold_share(rows, series, win, totals))
 

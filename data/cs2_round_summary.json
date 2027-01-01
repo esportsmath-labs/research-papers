@@ -14,6 +14,25 @@
     "ci95_low_pct": 46.4,
     "ci95_high_pct": 47.9
   },
+  "ct_starter_wins_map_by_knife_round": {
+    "with a knife round": {
+      "maps": 378,
+      "share_pct": 53.4,
+      "ci95_low_pct": 48.3,
+      "ci95_high_pct": 58.7
+    },
+    "no knife round recorded": {
+      "maps": 15224,
+      "share_pct": 47.0,
+      "ci95_low_pct": 46.3,
+      "ci95_high_pct": 47.8
+    },
+    "difference_points_with_ci95": [
+      6.4,
+      1.3,
+      11.4
+    ]
+  },
   "rounds_won_by_the_winner_of_the_previous_round_of_the_half_pct": 65.0,
   "gain_of_a_trailing_team_after_three_rounds_in_a_row": {
     "all": {
@@ -70,6 +89,8 @@
     "start table": 1.8,
     "loser table": 0.2,
     "second pistol table": 2.2,
-    "round table": 0.7
+    "round table": 0.7,
+    "sides table": 1.5,
+    "halftime tie table": 3.0
   }
 }
