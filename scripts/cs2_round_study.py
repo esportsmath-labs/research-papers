@@ -28,6 +28,11 @@ Output (next to this file):
     cs2_score_win_rates.csv     map wins of the trailing team by score, side and last three rounds
     cs2_comebacks.csv           how far behind the winners had been
     cs2_overtime.csv            overtime wins of the team that had come back
+    cs2_pistol_effect_by_round.csv   rounds 2 to 13 of the team that won round 1, and map wins of each round's winner
+    cs2_pistol_starts.csv       the first three rounds and the map, for the team that won round 1, by its side
+    cs2_pistol_losers.csv       next rounds of the team that lost round 1, with and without a bomb plant
+    cs2_pistol_by_map.csv       pistol rounds, round 2 and 3-0 starts by map and side
+    cs2_second_pistol_by_score.csv   map wins by halftime score, second-half side and second pistol round
     cs2_round_summary.json      sample description and headline numbers
 """
 import json
@@ -88,7 +93,8 @@ def rebuild(rounds, reverse_overtime=False):
                 break
         if legal:
             maps.append({"demo_id": demo, "match_id": int(part.match_id.iloc[0]), "map": part.map_name.iloc[0][3:].capitalize(), "rounds": len(won), "ct_rounds": int(ct.sum()),
-                         "win": a > len(won) - a, "half": sum(won[:12]), "p1": won[0], "p2": won[12], "r2": won[1], "won": np.array(won)})
+                         "win": a > len(won) - a, "half": sum(won[:12]), "p1": won[0], "p2": won[12], "r2": won[1], "won": np.array(won),
+                         "defused": part.win_reason.iloc[0] == "bomb_defused"})
     return pd.DataFrame(maps)
 
 
@@ -124,6 +130,85 @@ def pistol_table(maps):
         ("won both pistol rounds", both[both.p1 & both.p2]), ("won only the first pistol round", both[both.p1 & ~both.p2]), ("won only the second pistol round", both[~both.p1 & both.p2]))]
     first = both[both.p1]
     return table + [{"situation": "won round 2 after winning round 1", "maps": len(first), **rate(first, "r2")}, {"situation": "won the map after winning round 1", "maps": len(first), **rate(first, "win")}]
+
+
+def pistol_winners(maps):
+    """Every map from the point of view of the team that won round 1: did it win round n, how many of the first 12, and the map."""
+    same = np.array([w[:13] == w[0] for w in maps.won])
+    frame = pd.DataFrame(same, columns=[f"r{n}" for n in range(1, 14)])
+    return frame.assign(match_id=maps.match_id, map=maps["map"], side=np.where(maps.p1, "CT", "T"), defused=maps.defused, half=same[:, :12].sum(axis=1), win=maps.win == maps.p1)
+
+
+def round_table(maps):
+    """Rounds 1 to 13 are played on every map, so no round is missing because the map was already over."""
+    view, table = pistol_winners(maps), []
+    for n in range(1, 14):
+        again, final = rate(view, f"r{n}"), share(view[f"r{n}"] == view.win, np.ones(len(view)), view.match_id)
+        table.append({"round": n, "maps": len(view), **{f"won_by_the_pistol_winner_{k}": v for k, v in again.items()}, **{f"map_won_by_the_round_winner_{k}": v for k, v in final.items()}})
+    return table
+
+
+def start_table(maps):
+    """The first rounds of a map, from the point of view of the team that won the pistol round."""
+    v = pistol_winners(maps)
+    starts = (("1-0", "", v.r1), ("2-0", "", v.r2), ("1-1", "", ~v.r2), ("3-0", "", v.r2 & v.r3), ("2-1", "lost round 3", v.r2 & ~v.r3), ("2-1", "lost round 2", ~v.r2 & v.r3), ("1-2", "", ~v.r2 & ~v.r3))
+    return [{"pistol_side": side, "score": score, "detail": detail, "maps": int((part & here).sum()), "share_of_maps_pct": round(100 * part[here].mean(), 1),
+             "first_half_rounds": round(v[part & here].half.mean(), 2), **rate(v[part & here], "win")}
+            for side, here in (("any", v.r1), ("CT", v.side == "CT"), ("T", v.side == "T")) for score, detail, part in starts]
+
+
+def pistol_losers(maps):
+    """The team that lost round 1. T lose a round after a plant only by a defusal, so the ending shows whether they had planted."""
+    v = pistol_winners(maps)
+    lost = pd.DataFrame({f"r{n}": ~v[f"r{n}"] for n in range(1, 14)}).assign(match_id=v.match_id, half=12 - v.half, win=~v.win)
+    return (("T after a plant", lost[(v.side == "CT") & v.defused]), ("T without a plant", lost[(v.side == "CT") & ~v.defused]), ("CT", lost[v.side == "T"]))
+
+
+def loser_table(maps):
+    return [{"lost_the_pistol_round_as": label, "maps": len(part), **{f"won_round_{n}_pct": rate(part, f"r{n}")["share_pct"] for n in (2, 3, 4, 5)},
+             "won_round_3_after_losing_round_2_pct": rate(part[~part.r2], "r3")["share_pct"], "won_the_second_pistol_round_pct": rate(part, "r13")["share_pct"],
+             "first_half_rounds": round(part.half.mean(), 2), **rate(part, "win")} for label, part in pistol_losers(maps)]
+
+
+def plant_gain(maps):
+    """Lost pistol rounds of T with a plant minus those without one: points of map wins and rounds of the first half."""
+    (_, plant), (_, none), _ = pistol_losers(maps)
+    ids = np.unique(maps.match_id)
+    parts = [(np.searchsorted(ids, part.match_id), part) for part in (plant, none)]
+    sums = {name: [np.bincount(at, weights=np.asarray(part[name], float), minlength=len(ids)) for at, part in parts] for name in ("win", "half")}
+    size, rng = [np.bincount(at, minlength=len(ids)).astype(float) for at, _ in parts], np.random.default_rng(1)
+    picks = [np.ones(len(ids))] + [np.bincount(rng.integers(0, len(ids), len(ids)), minlength=len(ids)) for _ in range(DRAWS[0])]
+    result = {}
+    for name, scale, digits in (("win", 100, 1), ("half", 1, 2)):
+        gain = [scale * (w @ sums[name][0] / (w @ size[0]) - w @ sums[name][1] / (w @ size[1])) for w in picks]
+        result["points_of_map_wins" if name == "win" else "first_half_rounds"] = [round(float(x), digits) for x in (gain[0], *np.percentile(gain[1:], [2.5, 97.5]))]
+    return result
+
+
+def second_pistol_table(maps):
+    both, table = both_teams(maps), []
+    for side, sided in (("any", both), ("CT", both[both.started == "T"]), ("T", both[both.started == "CT"])):
+        for score in range(3, 10):
+            part = sided[sided.half == score]
+            for label, rest in (("won", part[part.p2]), ("lost", part[~part.p2])):
+                table.append({"second_half_side": side, "halftime_score": f"{score}-{12 - score}", "second_pistol_round": label, "maps": len(rest), **rate(rest, "win")})
+    return table
+
+
+def pistol_map_table(maps):
+    v, table = pistol_winners(maps).assign(three=lambda x: x.r2 & x.r3), []
+    for name, part in [*v.groupby("map"), ("All", v)]:
+        for side in ("CT", "T"):
+            won = part[part.side == side]
+            table.append({"map": name, "pistol_side": side, "maps": len(won), "pistol_rounds_won_pct": round(100 * len(won) / len(part), 1), "won_round_2_pct": rate(won, "r2")["share_pct"],
+                          **{f"three_nil_{k}": x for k, x in rate(won, "three").items()}})
+    return table
+
+
+def map_length(maps):
+    both = maps.p1 == maps.p2
+    return {label: {"maps": len(n), "average_rounds": round(float(n.mean()), 1), "overtime_pct": round(100 * float((n > 24).mean()), 1), "at_least_22_rounds_pct": round(100 * float((n >= 22).mean()), 1)}
+            for label, n in (("one team won both pistol rounds", maps.rounds[both]), ("one pistol round each", maps.rounds[~both]))}
 
 
 def halftime_table(maps):
@@ -286,23 +371,27 @@ def main():
     pd.DataFrame(half).to_csv(HERE / "cs2_halftime_scores.csv", index=False, lineterminator="\n")
 
     extra = {"cs2_comeback_by_map.csv": by_map_table, "cs2_comeback_models.csv": model_table, "cs2_score_win_rates.csv": score_table,
-             "cs2_comebacks.csv": comeback_table, "cs2_overtime.csv": overtime_table}
+             "cs2_comebacks.csv": comeback_table, "cs2_overtime.csv": overtime_table, "cs2_pistol_effect_by_round.csv": round_table, "cs2_pistol_starts.csv": start_table,
+             "cs2_pistol_losers.csv": loser_table, "cs2_second_pistol_by_score.csv": second_pistol_table, "cs2_pistol_by_map.csv": pistol_map_table}
     extra = {name: (build, build(maps)) for name, build in extra.items()}
     for name, (_, table) in extra.items():
         pd.DataFrame(table).to_csv(HERE / name, index=False, lineterminator="\n")
 
-    starter, gain = rate(maps, "win"), streak_gain(maps)
+    starter, gain, plant = rate(maps, "win"), streak_gain(maps), plant_gain(maps)
     DRAWS[0] = 10
     reverse = rebuild(rounds, reverse_overtime=True)
-    change = {name: round(max(abs(a["share_pct"] - b["share_pct"]) for a, b in zip(table, again)), 1)
+    value = lambda row: row.get("share_pct", row.get("map_won_by_the_round_winner_share_pct"))
+    change = {name: round(max(abs(value(a) - value(b)) for a, b in zip(table, again)), 1)
               for name, table, again in (("pistol table", pistol, pistol_table(reverse)), ("halftime table", half, halftime_table(reverse)),
                                          *((key, extra[name][1], extra[name][0](reverse)) for key, name in (
-                                             ("map table", "cs2_comeback_by_map.csv"), ("score table", "cs2_score_win_rates.csv"), ("overtime table", "cs2_overtime.csv"))))}
+                                             ("map table", "cs2_comeback_by_map.csv"), ("score table", "cs2_score_win_rates.csv"), ("overtime table", "cs2_overtime.csv"), ("start table", "cs2_pistol_starts.csv"),
+                                             ("loser table", "cs2_pistol_losers.csv"), ("second pistol table", "cs2_second_pistol_by_score.csv"), ("round table", "cs2_pistol_effect_by_round.csv"))))}
     summary = {"source": "CS2RB by William Bishop, CC BY 4.0, https://doi.org/10.5281/zenodo.22970588", "period": ["2026-01-22", "2026-09-25"],
                "recordings_in_source": int(recordings), "maps_kept": len(maps), "matches": int(maps.match_id.nunique()), "rounds": int(maps.rounds.sum()),
                "overtime_share_pct": round(100 * float((maps.rounds > 24).mean()), 1), "ct_starter_wins_map": starter,
                "rounds_won_by_the_winner_of_the_previous_round_of_the_half_pct": round(repeats(maps)[1], 1),
                "gain_of_a_trailing_team_after_three_rounds_in_a_row": gain,
+               "gain_of_T_from_a_plant_in_a_lost_pistol_round_with_ci95": plant, "map_length_by_pistol_rounds": map_length(maps),
                "largest_change_if_overtime_sides_were_reversed_points": change}
     (HERE / "cs2_round_summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     sys.stdout.write(json.dumps(summary, indent=1) + "\n")

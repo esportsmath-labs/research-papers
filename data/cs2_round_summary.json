@@ -35,11 +35,41 @@
       "ci95_high": 2.6
     }
   },
+  "gain_of_T_from_a_plant_in_a_lost_pistol_round_with_ci95": {
+    "points_of_map_wins": [
+      4.0,
+      1.8,
+      6.3
+    ],
+    "first_half_rounds": [
+      0.31,
+      0.2,
+      0.42
+    ]
+  },
+  "map_length_by_pistol_rounds": {
+    "one team won both pistol rounds": {
+      "maps": 7984,
+      "average_rounds": 21.0,
+      "overtime_pct": 10.4,
+      "at_least_22_rounds_pct": 41.3
+    },
+    "one pistol round each": {
+      "maps": 7618,
+      "average_rounds": 21.8,
+      "overtime_pct": 11.7,
+      "at_least_22_rounds_pct": 47.3
+    }
+  },
   "largest_change_if_overtime_sides_were_reversed_points": {
     "pistol table": 0.1,
     "halftime table": 1.7,
     "map table": 5.8,
     "score table": 5.1,
-    "overtime table": 3.0
+    "overtime table": 3.0,
+    "start table": 1.8,
+    "loser table": 0.2,
+    "second pistol table": 2.2,
+    "round table": 0.7
   }
 }

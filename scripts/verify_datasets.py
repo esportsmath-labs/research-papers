@@ -73,6 +73,33 @@ def main():
         check(close(100 * int(r["maps_won_from_behind"]) / int(r["teams_that_were_so_far_behind"]), r["won_by_them_pct"]), f"CS2 comeback {r}")
     check(close(100 * int(overtime[-1]["maps"]) / cs2["maps_kept"], cs2["overtime_share_pct"]), "overtime maps")
 
+    effect, starts, losers = rows("cs2_pistol_effect_by_round.csv"), rows("cs2_pistol_starts.csv"), rows("cs2_pistol_losers.csv")
+    second_pistol, pistol_maps = rows("cs2_second_pistol_by_score.csv"), rows("cs2_pistol_by_map.csv")
+    for r in starts + losers + second_pistol:
+        check(float(r["ci95_low_pct"]) <= float(r["share_pct"]) <= float(r["ci95_high_pct"]), f"interval {r}")
+    average = lambda part, column: sum(int(r["maps"]) * float(r[column]) for r in part) / sum(int(r["maps"]) for r in part)
+    won_2, won_map = pistol[3]["share_pct"], pistol[4]["share_pct"]
+    check(close(effect[1]["won_by_the_pistol_winner_share_pct"], won_2) and close(effect[0]["map_won_by_the_round_winner_share_pct"], won_map), "effect by round")
+    check(close(effect[12]["won_by_the_pistol_winner_share_pct"], 100 * int(both["maps"]) / cs2["maps_kept"]), "both pistol rounds")
+    for block in (starts[:7], starts[7:14], starts[14:]):
+        for whole, parts in ((block[0], block[1:3]), (block[1], block[3:5]), (block[2], block[5:7])):
+            check(sum(int(r["maps"]) for r in parts) == int(whole["maps"]), f"starts add up {whole}")
+            check(close(average(parts, "share_pct"), whole["share_pct"], 0.11), f"map wins of starts add up {whole}")
+    for whole, *parts in zip(starts[:7], starts[7:14], starts[14:]):
+        check(sum(int(r["maps"]) for r in parts) == int(whole["maps"]) and close(average(parts, "share_pct"), whole["share_pct"], 0.11), f"sides of a start add up {whole}")
+    check(close(average(losers, "won_round_2_pct"), 100 - float(won_2), 0.11) and close(average(losers, "share_pct"), 100 - float(won_map), 0.11), "losers of the pistol round")
+    chance = {(r["second_half_side"], r["halftime_score"], r["second_pistol_round"]): r for r in second_pistol}
+    for k in range(3, 10):
+        for side_, other in (("any", "any"), ("CT", "T"), ("T", "CT")):
+            a, b = chance[side_, f"{k}-{12 - k}", "won"], chance[other, f"{12 - k}-{k}", "lost"]
+            check(a["maps"] == b["maps"] and close(float(a["share_pct"]) + float(b["share_pct"]), 100, 0.11), f"second pistol round at {k}-{12 - k} {side_}")
+    for label in ("won", "lost"):
+        check(close(chance["CT", "4-8", label]["share_pct"], score["4-8", f"CT and {label} the second pistol round"]["share_pct"]), "4-8 before a CT half")
+    for side_ in ("CT", "T"):
+        *parts, whole = [r for r in pistol_maps if r["pistol_side"] == side_]
+        check(sum(int(r["maps"]) for r in parts) == int(whole["maps"]), f"pistol rounds by map {side_}")
+        check(close(average(parts, "three_nil_share_pct"), whole["three_nil_share_pct"], 0.11), f"3-0 starts by map {side_}")
+
     for r in gold:
         check(close(100 * int(r["leader_won"]) / int(r["matches"]), r["win_rate_pct"]), f"gold lead {r}")
         check(float(r["ci95_low_pct"]) <= float(r["win_rate_pct"]) <= float(r["ci95_high_pct"]), f"interval {r}")
@@ -99,7 +126,7 @@ def main():
     for a, b in zip(kills, kills[1:]):
         if a["player_average_from"] == b["player_average_from"]:
             check(all(float(a[c]) >= float(b[c]) for c in ("observed_pct", "poisson_pct", "negative_binomial_pct")), f"kills {b}")
-    sys.stdout.write(f"OK: {len(side) + len(pistol) + len(half) + len(by_map) + len(models) + len(states) + len(behind) + len(overtime)} CS2 rows and {len(gold) + len(curve) + len(yearly) + len(trend) + len(share) + len(comebacks) + len(kills)} Dota 2 rows agree\n")
+    sys.stdout.write(f"OK: {len(side) + len(pistol) + len(half) + len(by_map) + len(models) + len(states) + len(behind) + len(overtime) + len(effect) + len(starts) + len(losers) + len(second_pistol) + len(pistol_maps)} CS2 rows and {len(gold) + len(curve) + len(yearly) + len(trend) + len(share) + len(comebacks) + len(kills)} Dota 2 rows agree\n")
 
 
 if __name__ == "__main__":
